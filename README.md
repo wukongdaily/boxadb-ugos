@@ -36,6 +36,7 @@
 
 ## 第三方组件致谢
 
+- **[@ugreen-nas/core (cloudWindow)](https://developer.ugnas.com/doc/frontend/ugos-core/cloudWindow)** —— UGOS 桌面窗口管理 SDK，用于把应用窗口调大并记住你拖好的尺寸，MIT（深圳市绿联科技股份有限公司）
 - **[@yume-chan/ya-webadb (Tango)](https://github.com/yume-chan/ya-webadb)** —— ADB 协议引擎（Simon Chan），MIT
 - **[xterm.js](https://xtermjs.org/)** —— 浏览器终端，MIT
 - **[fflate](https://github.com/101arrowz/fflate)** —— APK/XAPK 解包，MIT

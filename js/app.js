@@ -650,10 +650,71 @@ function showInsecureDialog(){
   m.hidden=false;
 }
 
+
+// ── UGOS 桌面窗口尺寸 ────────────────────────────────────
+// 绿联桌面打开三方应用窗口的内建默认是 800×600（见官方「窗口配置说明」），
+// project.yaml 里没有窗口尺寸字段可改，只能用 JS-SDK 的 cloudWindow 在运行时调：
+//   首次打开 → 最大化（保证高度够用）
+//   之后     → 恢复用户上次拖出来的尺寸（桌面自己不记忆，我们替它记）
+const UGOS_WIN_MIN_H = 420;
+const UGOS_WIN_DEF_W = 1200, UGOS_WIN_DEF_H = 950; // 内容区 max-width 1100，1200 刚好；桌面内建默认 800×600 太矮
+async function initUgosWindow(){
+  try {
+    // SDK 的 ESM 产物里留着 process.env.NODE_ENV（Vite 打包才会替换），浏览器里会直接
+    // ReferenceError 整个炸掉 —— 这就是之前 setSize 静默无效的真正原因。补最小 shim。
+    if (typeof window.process === 'undefined') window.process = { env: { NODE_ENV: 'production' } };
+    else if (!window.process.env) window.process.env = {};
+    if (typeof window.global === 'undefined') window.global = window;
+    // 官方要求：先初始化 UGOSCore，cloudWindow 的桥才可用
+    
+    const core = await import('./vendor/ugos-core/ugos-core/index.mjs');
+    const UGOSCore = core && core.default;
+    if (UGOSCore && typeof UGOSCore.init === 'function') {
+      try { await UGOSCore.init(); } catch (e) { console.warn('[ugos-window] UGOSCore.init 失败：', e); }
+    }
+    const mod = await import('./vendor/ugos-core/cloudWindow/index.mjs');
+    const cw = mod && mod.default;
+    if (!cw || typeof cw.setSize !== 'function') { console.warn('[ugos-window] cloudWindow.setSize 不可用'); return; }
+    const saved = state.prefs && state.prefs.win;
+    if (saved && Number.isFinite(saved.w) && Number.isFinite(saved.h) && saved.h >= UGOS_WIN_MIN_H) {
+      await cw.setSize(saved.w, saved.h);
+    } else {
+      // 首次：给一个够大的尺寸，并按桌面可用区夹紧（maxWidth/maxHeight 来自 getSizeInfo）
+      let w = UGOS_WIN_DEF_W, h = UGOS_WIN_DEF_H;
+      try {
+        const info = typeof cw.getSizeInfo === 'function' ? await cw.getSizeInfo() : null;
+        if (info && Number.isFinite(info.maxWidth) && info.maxWidth > 0) w = Math.min(w, info.maxWidth);
+        if (info && Number.isFinite(info.maxHeight) && info.maxHeight > 0) h = Math.min(h, info.maxHeight);
+      } catch {}
+      await cw.setSize(w, h);
+      console.log('[ugos-window] 已请求窗口尺寸', w, '×', h);
+    }
+    if (typeof cw.on !== 'function') return;
+    let deb = null;
+    cw.on('resize', () => {
+      clearTimeout(deb);
+      deb = setTimeout(async () => {
+        try {
+          const sz = await cw.getSize();
+          if (sz && sz.width > 0 && sz.height > 0) {
+            state.prefs.win = { w: sz.width, h: sz.height };
+            savePrefs();
+          }
+        } catch {}
+      }, 600);
+    });
+  } catch (err) {
+    // 非 UGOS 桌面（浏览器 tab / Pages / Docker）或 SDK 不可用：静默跳过，不影响任何功能
+    console.warn('[ugos-window] 窗口尺寸调整未生效：', err);
+  }
+}
+
 // ── 启动 ───────────────────────────────────────────────
 function boot(){
   bindProto(); bindHeader(); bindTabs(); bindTabsNav(); bindInstall(); bindApps(); bindRemote(); bindLog();
   renderStatus();
+  // 仅 UGOS 桌面窗口里才动窗口尺寸（桥注入的 platform meta 是唯一判据）
+  if (document.querySelector('meta[name="boxadb-platform"][content="ugos"]')) initUgosWindow();
   if (location.search.includes('demo=1')) seedDemo();
   // 非加密页面整个 ADB 流程都不可用 → 打开页面就主动引导（演示模式除外）
   if (!(window.isSecureContext && window.crypto && window.crypto.subtle) && !state.demo) showInsecureDialog();
