@@ -65,11 +65,15 @@ jobs:
 
       # build.sh：拉主仓 → 幂等打 ugos.patch → 下 Node（校验 sha256）→ 交叉编译 → ugcli check + pack
       - name: Build UPK
+        id: build
         env:
           BUILD: ${{ inputs.build || github.run_number }}
         run: |
           bash scripts/build.sh "$BUILD"
           ls -lh build_dir/pkgs/upk/
+          # 从 project.yaml 取三段版本号，供 Release tag 使用（如 0.1.0）
+          VER=$(grep -E '^version:' project.yaml | awk '{print $2}')
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
 
       # 产物回读：确认 upk 真的生成了、且名字带上正确的版本号
       - name: Verify artifact
@@ -83,8 +87,8 @@ jobs:
         if: ${{ github.event_name == 'push' || inputs.publish }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event_name == 'push' && github.ref_name || format('upk-ci-{0}', github.run_number) }}
-          name: ${{ github.event_name == 'push' && github.ref_name || format('UPK CI build {0}', github.run_number) }}
+          tag_name: ${{ github.event_name == 'push' && github.ref_name || format('v{0}', steps.build.outputs.version) }}
+          name: ${{ github.event_name == 'push' && github.ref_name || format('v{0}', steps.build.outputs.version) }}
           body: |
             由 CI 从源码构建的 UPK 安装包（Linux 环境执行 ugcli pack，权限位完整）。
             包含 amd64 和 arm64 两种架构，版本与构建号见文件名。
